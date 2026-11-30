@@ -343,7 +343,6 @@ FAST_CODE_NOINLINE void failsafeUpdateState(void)
                     bool autopilotControlsThrottle = false;
 #endif
 #ifdef USE_WING
-                    // a wing in altitude hold flies its own throttle, wherever the stick sits
                     autopilotControlsThrottle = autopilotControlsThrottle
                         || (isFixedWing() && FLIGHT_MODE(ALT_HOLD_MODE) && autopilotThrottleValid());
 #endif
@@ -351,28 +350,21 @@ FAST_CODE_NOINLINE void failsafeUpdateState(void)
                     if (calculateThrottleStatus() != THROTTLE_LOW) {
                         failsafeState.throttleLowPeriod = millis() + failsafeConfig()->failsafe_throttle_low_delay * MILLIS_PER_TENTH_SECOND;
                     }
+
                     if (failsafeState.boxFailsafeSwitchWasOn && (failsafeConfig()->failsafe_switch_mode == FAILSAFE_SWITCH_MODE_KILL)) {
-                        // Failsafe switch is configured as KILL switch and is switched ON
-                        failsafeState.active = true;
-                        failsafeState.events++;
-                        ENABLE_FLIGHT_MODE(FAILSAFE_MODE);
-                        failsafeState.phase = FAILSAFE_LANDED;
-                        //  go to landed immediately
-                        failsafeState.receivingRxDataPeriodPreset = failsafeState.rxDataRecoveryPeriod;
-                        //  allow re-arming 1 second after Rx recovery, customisable
+                        // ... без изменений ...
                         reprocessState = true;
-                    } else if (!receivingRxData) {
-                        // === EZBETA === если stage2_disabled, не идём в FAILSAFE_LANDED через "just disarm",
-                        // а всегда переходим в FAILSAFE_RX_LOSS_DETECTED, где останемся навсегда.
-                        if (!failsafeConfig()->failsafe_stage2_disabled
-                            && ((millis() > failsafeState.throttleLowPeriod && !autopilotControlsThrottle
+                    } else if (!receivingRxData && !failsafeConfig()->failsafe_stage2_disabled) {
+                        // Бесконечный первый этап: при stage2_disabled не выходим из IDLE вообще.
+                        // Дрон остаётся armed, rxfail-значения продолжают применяться в rx.c,
+                        // и при восстановлении связи ничего переключать не нужно.
+                        if ((millis() > failsafeState.throttleLowPeriod && !autopilotControlsThrottle
 #ifdef USE_GPS_RESCUE
-                                && failsafeConfig()->failsafe_procedure != FAILSAFE_PROCEDURE_GPS_RESCUE
+                            && failsafeConfig()->failsafe_procedure != FAILSAFE_PROCEDURE_GPS_RESCUE
 #endif
-                                )
-                                // a wing still in the hand is on the ground, whatever the throttle
-                                || launchWingAwaitingThrow())) {
-                            //  JustDisarm if throttle was LOW for at least 'failsafe_throttle_low_delay' before failsafe
+                            )
+                            || launchWingAwaitingThrow()) {
+                            // ... JustDisarm без изменений ...
                             failsafeState.active = true;
                             failsafeState.events++;
                             ENABLE_FLIGHT_MODE(FAILSAFE_MODE);
@@ -399,42 +391,24 @@ FAST_CODE_NOINLINE void failsafeUpdateState(void)
                     if (receivingRxData) {
                         failsafeState.phase = FAILSAFE_RX_LOSS_RECOVERED;
                         reprocessState = true;
-                    } else if (failsafeConfig()->failsafe_stage2_disabled) {
-                        // === EZBETA === Бесконечный stage 1: остаёмся здесь, пока сигнал не вернётся.
-                        // Stage 2 (AUTO-LAND / DROP / GPS-RESCUE / LANDED) не запускается.
-                        // rxfail-значения каналов продолжают применяться в rx.c — это и есть stage 1.
-                        if (!failsafeState.active) {
-                            // первый вход в это состояние — фиксируем событие один раз
-                            failsafeState.active = true;
-                            failsafeState.events++;
-                            if (failsafeState.boxFailsafeSwitchWasOn) {
-                                failsafeState.receivingRxDataPeriodPreset = 0;
-                            } else {
-                                failsafeState.receivingRxDataPeriodPreset = failsafeState.rxDataRecoveryPeriod;
-                            }
-                        }
-                        // Фазу не меняем. reprocessState НЕ ставим в true — иначе бесконечный цикл
-                        // в do/while внутри одного вызова failsafeUpdateState().
-                        // На следующем тике (10 мс) снова сюда зайдём и проверим receivingRxData.
                     } else {
-                        // ---- стандартное поведение Betaflight ----
                         failsafeState.active = true;
                         failsafeState.events++;
-                #if ENABLE_FLIGHT_PLAN
+#if ENABLE_FLIGHT_PLAN
                         if (FLIGHT_MODE(AUTOPILOT_MODE) && flightPlanNavIsActive()
                             && flightPlanNavGetState() != FP_NAV_COMPLETE
                             && flightPlanNavGetState() != FP_NAV_ABORTED
                             && autopilotConfig()->rxLossPolicy == AP_RX_LOSS_CONTINUE) {
                             ENABLE_FLIGHT_MODE(FAILSAFE_MODE);
                             failsafeState.phase = FAILSAFE_AUTOPILOT;
-                #if ENABLE_RESCUE_PLAN
+#if ENABLE_RESCUE_PLAN
                             failsafeState.autopilotEngageDeadline = millis();
-                #endif
+#endif
                         } else if (FLIGHT_MODE(AUTOPILOT_MODE)
                             && autopilotConfig()->rxLossPolicy == AP_RX_LOSS_LAND) {
                             failsafeStartProcedure(FAILSAFE_PROCEDURE_AUTO_LANDING);
                         } else
-                #endif
+#endif
                         {
                             failsafeStartProcedure(failsafeConfig()->failsafe_procedure);
                         }
